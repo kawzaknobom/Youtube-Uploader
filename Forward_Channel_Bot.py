@@ -1,22 +1,15 @@
-import asyncio
-
-try:
-    loop = asyncio.get_event_loop()
-except RuntimeError:
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
-
 from pyrogram import Client, filters
 from pyrogram.types import InlineKeyboardMarkup , InlineKeyboardButton , CallbackQuery , ForceReply,Message,BotCommand
 from pyrogram.errors import FloodWait
 from apscheduler.schedulers.background import BackgroundScheduler
 
+import math
 import time
 from Mongo_Class import *
 
-Bot_Token = os.environ['Schedule_Bot_Token']
-Api_Id = os.environ['Api_Id']
-Api_Hash =  os.environ['Api_Hash']
+Admin_Ids = (6234365091,17983098,8207639067,1186940323)
+Api_Id = 15952578
+Api_Hash = '3600ce5f8f9b9e18cba0f318fa0e3600'
 
 def Pyrogram_Client(Bot_Token):
   Bot_Identifier = Bot_Token.split(':')[0]
@@ -53,7 +46,7 @@ def Reply_Query(Msg,Text,Buttons):
   except FloodWait as e :
       time.sleep(e.value)
       return Reply_Query(Msg,Text,Buttons)
-  except Exception as err: 
+  except Exception as err : 
     Msg.reply(err)
     pass
 
@@ -93,17 +86,6 @@ def Msg_Copy(Msg,Chnl_Id):
   except Exception as err : 
     Msg.reply(err)
     pass
-
-def Msg_Forward(Msg,Chnl_Id):
-  try : 
-     Copy = Msg.forward(int(Chnl_Id) if is_int(Chnl_Id) else str(Chnl_Id).replace('=','_'))
-     return Copy
-  except FloodWait as e :
-      time.sleep(e.value)
-      return Msg_Forward(Msg,Chnl_Id)
-  except Exception as err : 
-    Msg.reply(err)
-    pass
     
 def Get_Msg(bot,Chat_id,msg_id):
   try : 
@@ -123,8 +105,33 @@ def Check_Admin(bot,Channel_id):
       time.sleep(e.value)
       return Check_Admin(bot,Channel_id)
   except : 
-      False
+      return False
 
+def build_channel_rows(buttons, max_cols=3):
+  """تقسيم أزرار القنوات على صفوف وأعمدة متناسقة ومرنة حسب العدد."""
+  total = len(buttons)
+  if total == 0:
+    return []
+  if total <= 2:
+    cols = total
+  elif total == 4:
+    cols = 2
+  else:
+    cols = min(max_cols, math.ceil(math.sqrt(total)))
+  rows_count = math.ceil(total / cols)
+  base_size, remainder = divmod(total, rows_count)
+  rows = []
+  idx = 0
+  for r in range(rows_count):
+    row_size = base_size + (1 if r < remainder else 0)
+    rows.append(buttons[idx:idx + row_size])
+    idx += row_size
+  return rows
+
+Bot_Token = '8294326341:AAFPb6MLgIZx4mJjGeAcoKp5-RS9BzPOmuY'
+
+#8294326341:AAFPb6MLgIZx4mJjGeAcoKp5-RS9BzPOmuY
+#6117473467:AAED9Vj4I1vInq5FV0shl0NNGf5w20Aif20
 
 bot,Bot_Identifier = Pyrogram_Client(Bot_Token)
 
@@ -189,15 +196,15 @@ def command1(bot,message):
       message.reply('قم بإضافة قناة أولاً \n\n /add_Channel')
       return
   Channels_List = MNDB.Grap_Keys(User_Id)
-  for Chnl in Channels_List :
-    Chnl_Posts = MNDB.Grap_Values(User_Id,Chnl)
-    # Chnl_Posts = My_Db.Select_Items(User_Id,Chnl)
-    Post_Num = len(Chnl_Posts)
-    if Post_Num != 0 :
-      for post in Chnl_Posts : 
-        MNDB.Delete_Item(User_Id,Chnl,post)
-        # My_Db.Delete_Item(User_Id,Chnl,post)
-  message.reply('تم الحذف ')
+  Total_Posts = sum(len(MNDB.Grap_Values(User_Id, Chnl)) for Chnl in Channels_List)
+  if Total_Posts == 0 :
+      message.reply('لا توجد جدولات لحذفها 🌿')
+      return
+  Confirm_Buttons = [[
+      InlineKeyboardButton('تأكيد الحذف ✅', callback_data=f'ClearStatConfirm_{message.id}_{User_Id}'),
+      InlineKeyboardButton('إلغاء ❌', callback_data=f'ClearStatCancel_{message.id}_{User_Id}')
+  ]]
+  Msg_Reply(message, f'هل أنت متأكد من حذف جميع الجدولات ({Total_Posts} جدولة)؟ ⚠️', Confirm_Buttons)
   
 @bot.on_message(filters.command('del_channel') & filters.private)
 def command1(bot,message):
@@ -258,25 +265,22 @@ def command1(bot,message):
       return
   if User_Id in list(Accum.keys()) : 
     reply_Id = Accum[User_Id][0]
-    Channel_Id = Accum[User_Id][1]
     if len(Accum[User_Id]) > 3 :
-      try :
-        Reply_Msg = Get_Msg(bot,User_Id,reply_Id)
-        Rep_Text = 'اختر ما يناسب'
-        Rep_Buttons = [
-          [InlineKeyboardButton('نسخ',callback_data=f"Copy_0_{Channel_Id}")],
-          [InlineKeyboardButton('تحويل',callback_data=f"Forward_0_{Channel_Id}")]
-          ]
-        Reply_Msg.edit_text(text = Rep_Text,reply_markup = InlineKeyboardMarkup(Rep_Buttons))
-      except Exception as err :
-        pass
-      
+      Data = Accum[User_Id][2]
+      Copied_List = []
+      for Case in Accum[User_Id][3:] :
+        Msg = Get_Msg(bot,User_Id,Case)
+        Copied = Msg_Copy(Msg,Back_Chnl_Id)
+        Copied_List.append(str(Copied.id))
+      Item = '-'.join(Copied_List)
+      Add_Item(Msg,Item,Data)
     else :
       Call_Id = Accum[User_Id][1]
       Call_Msg = Get_Msg(bot,User_Id,Call_Id)
       Call_Msg.delete()
-      Reply_Msg.edit_text('تم تعطيل التجميع 🌷')
-      Accum.pop(User_Id)
+    Reply_Msg = Get_Msg(bot,User_Id,reply_Id)
+    Reply_Msg.edit_text('تم تعطيل التجميع 🌷')
+    Accum.pop(User_Id)
       
 @bot.on_message(filters.private & filters.incoming)
 def _telegram_file(client, message):
@@ -333,31 +337,28 @@ def callback_query(CLIENT,CallbackQuery):
     try:
       Chnl_Posts = MNDB.Grap_Values(User_Id,Channel_Id)
       # Chnl_Posts = My_Db.Select_Items(User_Id,Channel_Id)
+      Item = None
       for post in Chnl_Posts :
-        if Msg_Id in post :
+        if str(post).split('_')[0] == str(Msg_Id) :
           Item = post
           break
+      if Item is None :
+        CallbackQuery.answer('لم يتم العثور على المنشور أو تم حذفه مسبقاً.', show_alert=True)
+        return
       if Method == 'Send' :
         Msg_List = Item.split('_')
         Msg_Id = Msg_List[0]
         Rpl_Id = Msg_List[1]
-        Mode = Msg_List[2]
         Res_list = []
         if '-' in Msg_Id : 
           Msgs = Msg_Id.split('-')
           for msg_id in Msgs :
             Msg = Get_Msg(bot,Back_Chnl_Id,msg_id)
-            if Mode == "Copy" :
-              Copied = Msg_Copy(Msg,Channel_Id)
-            else : 
-              Copied = Msg_Forward(Msg,Channel_Id)
+            Copied = Msg_Copy(Msg,Channel_Id)
             Res_list.append(str(Copied.id))
         else :
           Msg = Get_Msg(bot,Back_Chnl_Id,Msg_Id)
-          if Mode == "Copy" :
-            Copied = Msg_Copy(Msg,Channel_Id)
-          else : 
-            Copied = Msg_Forward(Msg,Channel_Id)
+          Copied = Msg_Copy(Msg,Channel_Id)
           Res_list.append(str(Copied.id))
         Reply_Msg = Get_Msg(bot,User_Id,Rpl_Id)
         try :
@@ -375,32 +376,16 @@ def callback_query(CLIENT,CallbackQuery):
     if Method == 'Cancel' :
       CallbackQuery.edit_message_text("تم الحذف 🌿")
   
-  elif Method in ('Copy','Forward') :
-    if User_Id in list(Accum.keys()) :
-        Data = Accum[User_Id][2]
-        Copied_List = []
-        for Case in Accum[User_Id][3:] :
-          Msg = Get_Msg(bot,User_Id,Case)
-          if Method == "Copy" :
-            Copied = Msg_Copy(Msg,Back_Chnl_Id)
-          else : 
-            Copied = Msg_Forward(Msg,Back_Chnl_Id) 
-          Copied_List.append(str(Copied.id))
-        Item = '-'.join(Copied_List)
-        Add_Item(Msg,Item,Data,Method)
-        reply_Id = Accum[User_Id][0]
-        Reply_Msg = Get_Msg(bot,User_Id,reply_Id)
-        Reply_Msg.edit_text('تم تعطيل التجميع 🌷')
-        Accum.pop(User_Id)
-    else :
-      Msg = Get_Msg(bot,User_Id,Msg_Id)
-      if Method == "Copy" :
-        Copied = Msg_Copy(Msg,Back_Chnl_Id)
-      else : 
-        Copied = Msg_Forward(Msg,Back_Chnl_Id)
-      Add_Item(Msg,Copied.id,Channel_Id,Method)
-    CallbackQuery.message.delete()
-      
+  elif Method == 'ClearStatConfirm' :
+    Channels_List = MNDB.Grap_Keys(User_Id)
+    for Chnl in Channels_List :
+      Chnl_Posts = MNDB.Grap_Values(User_Id,Chnl)
+      if len(Chnl_Posts) != 0 :
+        for post in Chnl_Posts :
+          MNDB.Delete_Item(User_Id,Chnl,post)
+    CallbackQuery.edit_message_text("تم الحذف 🌿")
+  elif Method == 'ClearStatCancel' :
+    CallbackQuery.edit_message_text("تم الإلغاء 🌿")
   elif Method == 'Delete' :
     if '-' in Msg_Id :
       Msg_Ids = Msg_Id.split('-')
@@ -411,33 +396,24 @@ def callback_query(CLIENT,CallbackQuery):
       Msg = Get_Msg(bot,Channel_Id,Msg_Id)
       Msg_Delete(Msg)
     CallbackQuery.edit_message_text("تم الحذف 🌿")
-  
   elif Method == 'DelChnl' :
     MNDB.Delete_Key(User_Id,Channel_Id)
     # My_Db.Drop_Column(User_Id,Channel_Id)
     CallbackQuery.edit_message_text("تم الحذف 🌿")
-  
   elif Method == 'Skip' :
     MNDB.Insert_Item(User_Id,globals()['Skip_Key'],Channel_Id)
     CallbackQuery.edit_message_text("تم التخطي 🌿")
-  
   elif Method == 'Schedule' : 
    if User_Id in list(Accum.keys()) :
     Accum[User_Id].append(Channel_Id)
-    CallbackQuery.message.delete()
-   else :  
-     try :
-      Rep_Text = 'اختر ما يناسب'
-      Rep_Buttons = [
-        [InlineKeyboardButton('نسخ',callback_data=f"Copy_{Msg_Id}_{Channel_Id}")],
-        [InlineKeyboardButton('تحويل',callback_data=f"Forward_{Msg_Id}_{Channel_Id}")]
-        ]
-      CallbackQuery.edit_message_text(text = Rep_Text,reply_markup = InlineKeyboardMarkup(Rep_Buttons))
-     except Exception as err :
-               print(str(err))
-               pass
+   else :
+     Msg = Get_Msg(bot,User_Id,Msg_Id)
+     Copied = Msg_Copy(Msg,Back_Chnl_Id)
+     Add_Item(Msg,Copied.id,Channel_Id)
+   CallbackQuery.message.delete()
    
-def Add_Item(Msg,Item,Channel_Id,Mode):
+
+def Add_Item(Msg,Item,Channel_Id):
     User_Id = Msg.from_user.id
     Cancel_Option = 'اختر'
     Cancel_Op = [['سحب','Cancel'],['إرسال الآن','Send']]
@@ -445,20 +421,21 @@ def Add_Item(Msg,Item,Channel_Id,Mode):
     for Op in Cancel_Op :
       Cancel_BUTTONS.append([InlineKeyboardButton(Op[0],callback_data=f"{Op[1]}_{Item}_{Channel_Id}")])
     Replied = Msg_Reply(Msg,Cancel_Option,Cancel_BUTTONS)
-    MNDB.Insert_Item(User_Id,Channel_Id,f"{Item}_{Replied.id}_{Mode}")
+    MNDB.Insert_Item(User_Id,Channel_Id,f"{Item}_{Replied.id}")
     # My_Db.Insert_Item(User_Id,Channel_Id,f"{Item}_{Replied.id}")
 
 def Chnl_List_Query(message,User_Id,Mode):
   Channels_List = MNDB.Grap_Keys(User_Id)
   CHOOSE_CHNL = 'اختر قناتك 🌿'
-  Channel_Buttons = []
+  Flat_Buttons = []
   for Chnl in Channels_List :
      if Check_Admin(bot,Chnl) == False :
       Chnl_Link = (f"https://t.me/c/{Chnl}/1" if is_int(Chnl) else f"https://t.me/{Chnl.replace('=','_')}/1")
       message.reply(f'قم بتعيين البوت في إشراف [قناتك]({Chnl_Link}) أولاً ')
       return
      Chnl_Name = Get_Chnl_N(bot,Chnl)
-     Channel_Buttons.append([InlineKeyboardButton(Chnl_Name,callback_data=f'{Mode}_{message.id}_{Chnl}')])
+     Flat_Buttons.append(InlineKeyboardButton(Chnl_Name,callback_data=f'{Mode}_{message.id}_{Chnl}'))
+  Channel_Buttons = build_channel_rows(Flat_Buttons)
   Query = Reply_Query(message,CHOOSE_CHNL,Channel_Buttons)
   return Query.id 
   
@@ -479,26 +456,16 @@ def Send_Post():
           Msg_List = Chnl_Posts[0].split('_')
           Msg_Id = Msg_List[0]
           Rpl_Id = Msg_List[1]
-          if len(Msg_List) == 3 :
-            Mode = Msg_List[2]
-          else : 
-            Mode = 'Copy'
           Res_list = []
           if '-' in Msg_Id : 
             Msgs = Msg_Id.split('-')
             for msg_id in Msgs :
               Msg = Get_Msg(bot,Back_Chnl_Id,msg_id)
-              if Mode == "Copy" :
-                Copied = Msg_Copy(Msg,Chnl)
-              else : 
-                Copied = Msg_Forward(Msg,Chnl)
+              Copied = Msg_Copy(Msg,Chnl)
               Res_list.append(str(Copied.id))
           else :
             Msg = Get_Msg(bot,Back_Chnl_Id,Msg_Id)
-            if Mode == "Copy" :
-              Copied = Msg_Copy(Msg,Chnl)
-            else : 
-              Copied = Msg_Forward(Msg,Chnl)
+            Copied = Msg_Copy(Msg,Chnl)
             Res_list.append(str(Copied.id))
           Reply_Msg = Get_Msg(bot,User,Rpl_Id)
           Rep_Text = 'تم الإرسال 🌿'
