@@ -284,13 +284,18 @@ def command1(bot,message):
     Channel_Id = Accum[User_Id][1]
     Reply_Msg = Get_Msg(bot,User_Id,reply_Id)
     if len(Accum[User_Id]) > 3 :
+      Target_Channel_Id = Accum[User_Id][2]
       try :
+        if Reply_Msg :
+          Msg_Delete(Reply_Msg)
         Rep_Text = 'اختر ما يناسب'
         Rep_Buttons = [
-          [InlineKeyboardButton('نسخ',callback_data=f"Copy_0_{Channel_Id}")],
-          [InlineKeyboardButton('تحويل',callback_data=f"Forward_0_{Channel_Id}")]
+          [InlineKeyboardButton('نسخ',callback_data=f"Copy_0_{Target_Channel_Id}")],
+          [InlineKeyboardButton('تحويل',callback_data=f"Forward_0_{Target_Channel_Id}")]
           ]
-        Reply_Msg.edit_text(text = Rep_Text,reply_markup = InlineKeyboardMarkup(Rep_Buttons))
+        New_Reply = Reply_Query(message, Rep_Text, Rep_Buttons)
+        if New_Reply :
+          Accum[User_Id][0] = New_Reply.id
       except Exception as err :
         pass
       
@@ -425,9 +430,7 @@ def callback_query(CLIENT,CallbackQuery):
           Copied_List.append(str(Copied.id))
         Item = '-'.join(Copied_List)
         Add_Item(Msg,Item,Data,Method)
-        reply_Id = Accum[User_Id][0]
-        Reply_Msg = Get_Msg(bot,User_Id,reply_Id)
-        Reply_Msg.edit_text('تم تعطيل التجميع 🌷')
+        CallbackQuery.edit_message_text('تم تعطيل التجميع 🌷')
         Accum.pop(User_Id)
     else :
       Msg = Get_Msg(bot,User_Id,Msg_Id)
@@ -436,7 +439,7 @@ def callback_query(CLIENT,CallbackQuery):
       else : 
         Copied = Msg_Forward(Msg,Back_Chnl_Id)
       Add_Item(Msg,Copied.id,Channel_Id,Method)
-    CallbackQuery.message.delete()
+      CallbackQuery.message.delete()
       
   elif Method == 'Delete' :
     if '-' in Msg_Id :
