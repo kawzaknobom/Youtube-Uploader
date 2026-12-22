@@ -7,12 +7,7 @@ class Mongo_Db():
   def __init__(self,Db_Name,Col_Name):
     self.Db_Name = Db_Name
     self.Col_Name = Col_Name
-    myclient = pymongo.MongoClient(
-    Mongo_String,
-    serverSelectionTimeoutMS=10000,
-    connectTimeoutMS=10000,
-    socketTimeoutMS=20000,
-    )
+    myclient = pymongo.MongoClient(Mongo_String)
     MyDb = myclient[self.Db_Name]
     self.Col = MyDb[self.Col_Name]
   
